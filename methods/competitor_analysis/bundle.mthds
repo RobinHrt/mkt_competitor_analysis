@@ -1,0 +1,133 @@
+domain = "mkt_competitor_analysis"
+description = "Batch-processes competitor materials (websites, product docs, press releases, pricing pages) and your own positioning document to produce structured competitive profiles and a landscape report with threat rankings and messaging recommendations."
+main_pipe = "analyze_competitors"
+
+# --- Concepts ---
+
+[concept.CompetitorProfile]
+description = "Structured competitive intelligence profile for a single competitor"
+
+[concept.CompetitorProfile.structure]
+company_name = { type = "text", description = "Competitor company name", required = true }
+tagline = { type = "text", description = "Competitor tagline or slogan" }
+positioning_statement = { type = "text", description = "Their core positioning statement", required = true }
+feature_comparison = { type = "text", description = "Feature-by-feature comparison: feature area, their capability, our capability, advantage (us/them/parity)", required = true }
+primary_value_proposition = { type = "text", description = "Their primary value proposition", required = true }
+target_audience = { type = "text", description = "Who they are speaking to" }
+key_differentiators = { type = "text", description = "Key differentiators they claim" }
+messaging_tone = { choices = ["enterprise", "startup", "technical", "consumer", "hybrid"], description = "Overall messaging tone", required = true }
+pricing_model = { choices = ["per_seat", "usage_based", "flat", "tiered", "custom", "unknown"], description = "Pricing model", required = true }
+published_prices = { type = "text", description = "Published price points if available" }
+has_free_tier = { choices = ["yes", "no", "unknown"], description = "Whether they offer a free tier", required = true }
+strengths_against_us = { type = "text", description = "Honest assessment of their strengths versus us", required = true }
+weaknesses_against_us = { type = "text", description = "Their weaknesses versus us", required = true }
+threat_level = { choices = ["high", "medium", "low", "emerging"], description = "Threat level: high (gaining share), medium (stable), low (niche/declining), emerging (new entrant)", required = true }
+
+[concept.CompetitiveAnalysisReport]
+description = "Comprehensive competitive landscape report with rankings and recommendations"
+
+[concept.CompetitiveAnalysisReport.structure]
+market_positioning_map = { type = "text", description = "Structured data for a 2x2 positioning map visualization", required = true }
+top_threats_ranked = { type = "text", description = "Competitors ranked by threat level with rationale", required = true }
+differentiation_gaps = { type = "text", description = "Areas where we need to invest to close gaps", required = true }
+differentiation_strengths = { type = "text", description = "Areas where we should double down in messaging", required = true }
+recommended_messaging_adjustments = { type = "text", description = "Specific messaging changes based on competitive landscape", required = true }
+executive_summary = { type = "text", description = "Executive summary for the CMO", required = true }
+
+# --- Pipes ---
+
+[pipe.extract_competitor_content]
+type = "PipeExtract"
+description = "Extract text content from competitor materials"
+inputs = { competitor_material = "Document" }
+output = "Page[]"
+model = "@default-extract-document"
+
+[pipe.analyze_single_competitor]
+type = "PipeLLM"
+description = "Analyze a single competitor from extracted materials"
+inputs = { pages = "Page[]", our_positioning = "Text" }
+output = "CompetitorProfile"
+model = "$engineering-structured"
+prompt = """You are a competitive intelligence analyst creating a structured competitor profile.
+
+Our Positioning:
+@our_positioning
+
+Competitor Materials:
+@pages
+
+Analyze these competitor materials and produce a structured profile:
+
+1. **Identity**: Company name, tagline, and core positioning statement.
+
+2. **Feature comparison**: For each major feature area, compare their capability vs. ours. Rate advantage as us, them, or parity.
+
+3. **Messaging analysis**: What is their primary value proposition? Who are they speaking to? What differentiators do they claim? What is their messaging tone (enterprise/startup/technical/consumer/hybrid)?
+
+4. **Pricing intelligence**: What is their pricing model (per_seat/usage_based/flat/tiered/custom)? Any published prices? Do they have a free tier?
+
+5. **Competitive assessment**: What are their genuine strengths against us? What are their weaknesses? Be honest — this is for internal strategy, not marketing copy.
+
+6. **Threat level**: Rate as high (gaining share), medium (stable competitor), low (niche or declining), or emerging (new entrant to watch).
+
+Be specific and evidence-based. Quote or reference specific claims from their materials."""
+
+[pipe.process_single_competitor]
+type = "PipeSequence"
+description = "Extract content from competitor materials and analyze"
+inputs = { competitor_material = "Document", our_positioning = "Text" }
+output = "CompetitorProfile"
+steps = [
+    { pipe = "extract_competitor_content", result = "pages" },
+    { pipe = "analyze_single_competitor", result = "competitor_profile" },
+]
+
+[pipe.analyze_all_competitors]
+type = "PipeBatch"
+description = "Analyze all competitors in parallel"
+inputs = { competitor_materials = "Document[]", our_positioning = "Text" }
+output = "CompetitorProfile[]"
+branch_pipe_code = "process_single_competitor"
+input_list_name = "competitor_materials"
+input_item_name = "competitor_material"
+
+[pipe.compile_competitive_landscape]
+type = "PipeLLM"
+description = "Compile competitive landscape report from individual competitor profiles"
+inputs = { competitor_profiles = "CompetitorProfile[]", our_positioning = "Text" }
+output = "CompetitiveAnalysisReport"
+model = "$deep-analysis"
+prompt = """You are a VP of Marketing compiling a competitive landscape report.
+
+Our Positioning:
+@our_positioning
+
+Competitor Profiles:
+@competitor_profiles
+
+Compile a comprehensive competitive landscape report:
+
+1. **Market positioning map**: Create structured data for a 2x2 visualization. Choose two meaningful axes (e.g., enterprise vs. SMB, platform vs. point solution) and place each competitor. Explain the axis choices.
+
+2. **Top threats ranked**: Rank all competitors by threat level. For each, explain why they are at that level and what to watch for.
+
+3. **Differentiation gaps**: Where do competitors collectively outperform us? Where do we need to invest to remain competitive?
+
+4. **Differentiation strengths**: Where do we genuinely lead? What should we emphasize more in our messaging?
+
+5. **Recommended messaging adjustments**: Based on the competitive landscape, what specific changes should we make to our positioning, messaging, or competitive talking points?
+
+6. **Executive summary**: 3-4 sentences for the CMO answering: What is our competitive position? What is the biggest threat? What is our strongest differentiator? What is the one action to take?
+
+Be strategic and actionable. This report drives quarterly messaging decisions."""
+
+[pipe.analyze_competitors]
+type = "PipeSequence"
+description = "Batch-analyze competitor materials and compile a competitive landscape report"
+inputs = { competitor_materials = "Document[]", our_positioning = "Text" }
+output = "CompetitiveAnalysisReport"
+steps = [
+    { pipe = "analyze_all_competitors", result = "competitor_profiles" },
+    { pipe = "compile_competitive_landscape", result = "competitive_report" },
+]

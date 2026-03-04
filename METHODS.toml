@@ -1,0 +1,11 @@
+[package]
+name = "competitor_analysis"
+address = "github.com/RobinHrt/mkt_competitor_analysis"
+version = "1.0.0"
+description = "Competitor Analysis: batch-processes competitor materials into landscape report"
+license = "MIT"
+mthds_version = ">=1.0.0"
+main_pipe = "analyze_competitors"
+
+[exports.mkt_competitor_analysis]
+pipes = ["analyze_competitors", "extract_competitor_content", "analyze_single_competitor", "process_single_competitor", "analyze_all_competitors", "compile_competitive_landscape"]
